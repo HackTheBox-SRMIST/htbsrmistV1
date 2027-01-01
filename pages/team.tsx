@@ -185,17 +185,25 @@ const Team: NextPage<TeamPageProps> = ({ members }) => {
         return () => window.removeEventListener("keydown", handleKeyDown);
     }, []);
 
-    // compute available years from the full status arrays and joined, starting from 2023
-    const allYears: number[] = Array.from(
+    // Only include years (>= 2023) that have at least one visible member in the DB.
+    const availableYears: number[] = Array.from(
         new Set(
             members.flatMap((m) => {
                 const years: number[] = [];
-                if (Array.isArray(m.status)) {
+                if (Array.isArray(m.status) && m.status.length > 0) {
                     m.status.forEach((s) => {
                         if (s.joined) years.push(Number(s.joined));
                     });
+                } else if (m.joined) {
+                    years.push(Number(m.joined));
                 }
-                if (m.joined) years.push(Number(m.joined));
+
+                // Match yearMembers visibility rule: inactive members are hidden from their latest year
+                if (m.isCurrent === false) {
+                    const latestYear = getMemberLatestYear(m);
+                    return years.filter((yr) => yr !== latestYear);
+                }
+
                 return years;
             })
         )
@@ -203,21 +211,10 @@ const Team: NextPage<TeamPageProps> = ({ members }) => {
         .filter((yr) => yr >= 2023)
         .sort((a, b) => b - a);
 
-    const currentYear = new Date().getFullYear();
-    const latestJoinedYearInDb = allYears.length > 0 ? allYears[0] : 0;
-    const maxYear = Math.max(latestJoinedYearInDb, currentYear);
+    const defaultYear =
+        availableYears.length > 0 ? availableYears[0] : new Date().getFullYear();
 
-    // Dynamic yearsToShow starting from maxYear down to 2023
-    const yearsToShow: number[] = [];
-    for (let yr = maxYear; yr >= 2023; yr--) {
-        yearsToShow.push(yr);
-    }
-
-    const availableYears: number[] = Array.from(
-        new Set([...allYears, ...yearsToShow])
-    ).sort((a, b) => b - a);
-
-    const [activeYear, setActiveYear] = useState<number>(maxYear);
+    const [activeYear, setActiveYear] = useState<number>(defaultYear);
 
     // derive members for the currently selected year
     const yearMembers: MemberProps[] = members
@@ -1003,7 +1000,7 @@ export async function getServerSideProps(
                 }, memberStatus[0]);
                 memberJoined = latestStatus.joined;
                 memberPosition = latestStatus.position;
-            } else if (m.status && typeof m.status === "object") {
+            } else if (m.status && typeof m.status === "object" && !Array.isArray(m.status)) {
                 memberJoined = Number(m.status.joined) || 0;
                 memberPosition = m.status.position || "";
                 memberStatus = [
